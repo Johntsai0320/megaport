@@ -5,7 +5,7 @@
  */
 
 import { FESTIVAL_META } from '../data/artists.js';
-import { STAGE_MAP, PACE_OPTIONS } from '../data/stages.js';
+import { STAGE_MAP, PACE_OPTIONS, BRIDGE_MODES } from '../data/stages.js';
 
 const THEMES = {
   megaport: {
@@ -327,9 +327,10 @@ export function renderSchedulePoster(canvas, config) {
             ctx.fillStyle = badgeColorInk;
             const trFontSize = Math.max(11, Math.min(14, Math.floor(walkH - 6)));
             ctx.font = `700 ${trFontSize}px ${fontFamily}`;
+            const brCompact = tr.crossesBridge && tr.bridgeQueueMinutes > 0 ? `（過橋+${tr.bridgeQueueMinutes}）` : (tr.crossesBridge ? '（須過橋）' : '');
             const trText = tr.status === 'clash'
               ? `衝堂重疊 ${tr.overlapMinutes} 分`
-              : (tr.sameStage ? `同舞台免移動 · 休息 ${tr.gapMinutes} 分` : `步行約 ${tr.walkMinutes} 分 · 空檔 ${tr.gapMinutes} 分`);
+              : (tr.sameStage ? `同舞台免移動 · 休息 ${tr.gapMinutes} 分` : `共 ${tr.walkMinutes} 分${brCompact} · 空檔 ${tr.gapMinutes} 分`);
             ctx.fillText(truncateText(ctx, trText, colW - 44), colX + 22, y + (walkH - trFontSize) / 2 - 0.5);
             y += walkH + gapH / 2;
           } else {
@@ -421,11 +422,14 @@ export function renderSchedulePoster(canvas, config) {
 
             ctx.fillStyle = badgeInk;
             ctx.font = `700 ${Math.max(15, Math.min(18, walkH - 12))}px ${fontFamily}`;
+            const brFull = tr.crossesBridge && tr.bridgeQueueMinutes > 0
+              ? `（含過橋+${tr.bridgeQueueMinutes}分）`
+              : (tr.crossesBridge ? '（須過橋）' : `（約 ${tr.meters}m）`);
             const statusLabel = {
               clash: `⚡ 衝堂重疊 ${tr.overlapMinutes} 分鐘`,
-              rush: `趕場警告：步行 ${tr.walkMinutes} 分／空檔 ${tr.gapMinutes} 分`,
-              tight: `緊湊移動：步行 ${tr.walkMinutes} 分／空檔 ${tr.gapMinutes} 分`,
-              comfortable: `🚶 步行 ${tr.walkMinutes} 分（約 ${tr.meters}m）· 空檔 ${tr.gapMinutes} 分`,
+              rush: `趕場警告：需 ${tr.walkMinutes} 分${tr.crossesBridge && tr.bridgeQueueMinutes > 0 ? `（含過橋+${tr.bridgeQueueMinutes}分）` : ''}／空檔 ${tr.gapMinutes} 分`,
+              tight: `緊湊移動：需 ${tr.walkMinutes} 分${tr.crossesBridge && tr.bridgeQueueMinutes > 0 ? `（含過橋+${tr.bridgeQueueMinutes}分）` : ''}／空檔 ${tr.gapMinutes} 分`,
+              comfortable: `🚶 移動 ${tr.walkMinutes} 分${brFull}· 空檔 ${tr.gapMinutes} 分`,
               same: `📍 同舞台免移動 · 休息 ${tr.gapMinutes} 分`
             }[tr.status];
             ctx.fillText(truncateText(ctx, statusLabel, contentW - 180), padX + 168, y + (walkH - Math.max(15, Math.min(18, walkH - 12))) / 2 - 1);
@@ -450,12 +454,14 @@ export function renderSchedulePoster(canvas, config) {
   const totalWalkMin = daysData.reduce((acc, d) => acc + d.stats.walkMinutes, 0);
   const totalMeters = daysData.reduce((acc, d) => acc + d.stats.meters, 0);
   const totalMust = daysData.reduce((acc, d) => acc + d.stats.mustCount, 0);
+  const totalBridgeCrossings = daysData.reduce((acc, d) => acc + (d.stats.bridgeCrossings || 0), 0);
   const paceLabel = PACE_OPTIONS[pace]?.label || '正常步行';
+  const bridgeLabel = BRIDGE_MODES[config.bridgeMode]?.label || '大港橋 +10分';
 
   ctx.fillStyle = theme.footerInk;
   ctx.font = `800 22px ${fontFamily}`;
   ctx.fillText(
-    `共 ${totalSets} 場  ·  必看 ${totalMust} 場  ·  步行 ${totalWalkMin} 分（${(totalMeters / 1000).toFixed(2)} km）`,
+    `共 ${totalSets} 場  ·  必看 ${totalMust} 場  ·  移動 ${totalWalkMin} 分（${(totalMeters / 1000).toFixed(2)} km）`,
     padX,
     footY + 26
   );
@@ -463,7 +469,7 @@ export function renderSchedulePoster(canvas, config) {
   ctx.fillStyle = theme.footerMuted;
   ctx.font = `500 18px ${fontFamily}`;
   ctx.fillText(
-    `速度設定：${paceLabel}｜模擬預排時段僅供參考，正式時間以大港開唱官方公告為準`,
+    `速度：${paceLabel}｜過橋：${bridgeLabel}${totalBridgeCrossings > 0 ? `（共 ${totalBridgeCrossings} 次）` : ''}｜模擬預排僅供參考`,
     padX,
     footY + 64
   );
@@ -495,10 +501,11 @@ export function downloadCanvasPng(canvas, filename) {
  * 產生純文字團序（方便貼到 LINE / Threads）
  */
 export function generateTextSchedule(config) {
-  const { customTitle = '我的大港必衝團序', daysData = [], pace = 'normal' } = config;
+  const { customTitle = '我的大港必衝團序', daysData = [], pace = 'normal', bridgeMode = 'dagang' } = config;
+  const bridgeLabel = BRIDGE_MODES[bridgeMode]?.label || '大港橋 +10分';
   const lines = [
     `🌊 ${customTitle}（2027 大港開唱）`,
-    `📍 ${FESTIVAL_META.venue}｜步行速度：${PACE_OPTIONS[pace]?.label || '正常步行'}`,
+    `📍 ${FESTIVAL_META.venue}｜步行：${PACE_OPTIONS[pace]?.label || '正常步行'}｜過橋：${bridgeLabel}`,
     ''
   ];
 
@@ -517,14 +524,22 @@ export function generateTextSchedule(config) {
             lines.push(`    ↳ ⚡ 衝堂重疊 ${tr.overlapMinutes} 分`);
           } else if (tr.sameStage) {
             lines.push(`    ↳ 同舞台免移動（休息 ${tr.gapMinutes} 分）`);
+          } else if (tr.crossesBridge) {
+            const qText = tr.bridgeQueueMinutes > 0
+              ? `步行 ${tr.pureWalkMinutes} 分 + 過橋排隊 ${tr.bridgeQueueMinutes} 分`
+              : `步行 ${tr.pureWalkMinutes} 分，未計過橋排隊`;
+            lines.push(`    ↳ 🌉 過大港橋／橋王：總計 ${tr.walkMinutes} 分（${qText} · ${tr.meters}m）/ 空檔 ${tr.gapMinutes} 分`);
           } else {
             lines.push(`    ↳ 步行約 ${tr.walkMinutes} 分（${tr.meters}m）/ 空檔 ${tr.gapMinutes} 分`);
           }
         }
       });
     }
+    const bridgeStat = dayBlock.stats.bridgeCrossings > 0
+      ? `，含過橋 ${dayBlock.stats.bridgeCrossings} 次／排隊 ${dayBlock.stats.bridgeQueueMinutes} 分`
+      : '';
     lines.push(
-      `  小計：${dayBlock.stats.activeCount} 場，預估步行 ${dayBlock.stats.walkMinutes} 分（${(dayBlock.stats.meters / 1000).toFixed(2)} km）`,
+      `  小計：${dayBlock.stats.activeCount} 場，預估移動 ${dayBlock.stats.walkMinutes} 分（${(dayBlock.stats.meters / 1000).toFixed(2)} km${bridgeStat}）`,
       ''
     );
   });

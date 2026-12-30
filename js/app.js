@@ -32,6 +32,7 @@ const defaultState = {
   schDay: 1,
   pace: 'normal',
   crowdBuffer: true,
+  bridgeMode: 'dagang',
   selections: {},   // { [artistId]: 1 | 2 }
   skipped: {},      // { [artistId]: true }
   customSlots: {},  // { [artistId]: { day, stageId, start, end } }
@@ -45,6 +46,7 @@ const defaultState = {
 };
 
 const VALID_THEMES = ['megaport', 'ocean', 'night'];
+const VALID_BRIDGE_MODES = ['none', 'qiaowang', 'dagang', 'peak'];
 const state = loadState();
 let currentModalArtistId = null;
 let toastTimer = null;
@@ -57,6 +59,7 @@ function loadState() {
     return {
       ...defaultState,
       ...parsed,
+      bridgeMode: VALID_BRIDGE_MODES.includes(parsed.bridgeMode) ? parsed.bridgeMode : 'dagang',
       exportTheme: VALID_THEMES.includes(parsed.exportTheme) ? parsed.exportTheme : 'megaport',
       selections: parsed.selections && typeof parsed.selections === 'object' ? parsed.selections : {},
       skipped: parsed.skipped && typeof parsed.skipped === 'object' ? parsed.skipped : {},
@@ -75,6 +78,7 @@ function saveState() {
       customSlots: state.customSlots,
       pace: state.pace,
       crowdBuffer: state.crowdBuffer,
+      bridgeMode: state.bridgeMode,
       exportFormat: state.exportFormat,
       exportDay: state.exportDay,
       exportTheme: state.exportTheme,
@@ -160,6 +164,9 @@ function computeDaySchedule(day, { includeSkipped = true } = {}) {
   const activeItems = items.filter((item) => !item.skipped);
   const transfers = new Array(items.length).fill(null);
   let totalWalkMinutes = 0;
+  let totalPureWalkMinutes = 0;
+  let totalBridgeQueueMinutes = 0;
+  let bridgeCrossings = 0;
   let totalMeters = 0;
   let clashCount = 0;
   const clashPairs = [];
@@ -181,7 +188,7 @@ function computeDaySchedule(day, { includeSkipped = true } = {}) {
     const currEnd = timeToMinutes(curr.slot.end);
     const nextStart = timeToMinutes(next.slot.start);
     const gapMinutes = nextStart - currEnd;
-    const est = estimateTransfer(curr.slot.stageId, next.slot.stageId, state.pace, state.crowdBuffer);
+    const est = estimateTransfer(curr.slot.stageId, next.slot.stageId, state.pace, state.crowdBuffer, state.bridgeMode);
 
     let status = 'comfortable';
     let overlapMinutes = 0;
@@ -200,6 +207,9 @@ function computeDaySchedule(day, { includeSkipped = true } = {}) {
 
     if (status !== 'clash') {
       totalWalkMinutes += est.minutes;
+      totalPureWalkMinutes += est.walkMinutes;
+      totalBridgeQueueMinutes += est.bridgeQueueMinutes;
+      if (est.crossesBridge) bridgeCrossings += 1;
       totalMeters += est.meters;
     }
 
@@ -210,6 +220,9 @@ function computeDaySchedule(day, { includeSkipped = true } = {}) {
         to: next,
         sameStage: est.sameStage,
         walkMinutes: est.minutes,
+        pureWalkMinutes: est.walkMinutes,
+        bridgeQueueMinutes: est.bridgeQueueMinutes,
+        crossesBridge: est.crossesBridge,
         meters: est.meters,
         gapMinutes,
         overlapMinutes,
@@ -231,6 +244,9 @@ function computeDaySchedule(day, { includeSkipped = true } = {}) {
       mustCount: activeItems.filter((it) => it.priority === 2).length,
       skippedCount: items.filter((it) => it.skipped).length,
       walkMinutes: totalWalkMinutes,
+      pureWalkMinutes: totalPureWalkMinutes,
+      bridgeQueueMinutes: totalBridgeQueueMinutes,
+      bridgeCrossings,
       meters: totalMeters,
       clashCount
     }
@@ -530,6 +546,9 @@ function renderScheduleView() {
   document.querySelectorAll('[data-pace]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.pace === state.pace);
   });
+  document.querySelectorAll('[data-bridge-mode]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.bridgeMode === state.bridgeMode);
+  });
   const crowdToggle = document.getElementById('toggle-crowd-buffer');
   if (crowdToggle) crowdToggle.checked = state.crowdBuffer;
 
@@ -544,6 +563,9 @@ function renderScheduleView() {
   // Stats strip
   const statsEl = document.getElementById('schedule-stats');
   if (statsEl) {
+    const bridgeSub = schedule.stats.bridgeCrossings > 0
+      ? `含過橋 ${schedule.stats.bridgeCrossings} 次／排隊 ${schedule.stats.bridgeQueueMinutes} 分`
+      : '無須過大港橋';
     statsEl.innerHTML = `
       <div class="stat-card">
         <div class="stat-label">安排場次</div>
@@ -556,6 +578,7 @@ function renderScheduleView() {
       <div class="stat-card">
         <div class="stat-label">預估跑場步行</div>
         <div class="stat-value">${schedule.stats.walkMinutes}<span class="stat-unit">分</span></div>
+        <div class="stat-sub">${bridgeSub}</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">預估總距離</div>
@@ -596,19 +619,25 @@ function renderScheduleView() {
             same: { cls: 'is-same', badge: '同舞台', desc: `免移動 · 休息 ${tr.gapMinutes} 分` },
             comfortable: { cls: 'is-comfortable', badge: '充裕', desc: `空檔 ${tr.gapMinutes} 分 · 餘裕 ${tr.gapMinutes - tr.walkMinutes} 分` },
             tight: { cls: 'is-tight', badge: '緊湊', desc: `空檔 ${tr.gapMinutes} 分 · 建議提早離場` },
-            rush: { cls: 'is-rush', badge: '趕場警告', desc: `空檔 ${tr.gapMinutes} 分 < 步行 ${tr.walkMinutes} 分（差 ${tr.walkMinutes - tr.gapMinutes} 分）` },
+            rush: { cls: 'is-rush', badge: '趕場警告', desc: `空檔 ${tr.gapMinutes} 分 < 需 ${tr.walkMinutes} 分（差 ${tr.walkMinutes - tr.gapMinutes} 分）` },
             clash: { cls: 'is-clash', badge: '⚡ 衝堂', desc: `時段重疊 ${tr.overlapMinutes} 分鐘，可用抽籤或略過決定` }
           };
           const meta = statusMap[tr.status];
           const fromStage = STAGE_MAP[tr.from.slot.stageId];
           const toStage = STAGE_MAP[tr.to.slot.stageId];
+          const bridgeChip = tr.crossesBridge
+            ? `<span class="bridge-chip">${tr.bridgeQueueMinutes > 0 ? '🌉 過大港橋／橋王' : '🌉 須過橋（未計排隊）'}</span>`
+            : '';
+          const routeText = tr.sameStage
+            ? `留在 ${escapeHtml(fromStage.name)}`
+            : (tr.crossesBridge
+              ? `🚶 ${escapeHtml(fromStage.name)} → ${escapeHtml(toStage.name)}｜總計約 ${tr.walkMinutes} 分（步行 ${tr.pureWalkMinutes} 分 + 過橋排隊 ${tr.bridgeQueueMinutes} 分 · ${tr.meters}m）`
+              : `🚶 ${escapeHtml(fromStage.name)} → ${escapeHtml(toStage.name)}｜約 ${tr.walkMinutes} 分（${tr.meters}m）`);
           transferHtml = `
             <div class="transfer-row">
               <div class="transfer-rail" aria-hidden="true"></div>
               <div class="transfer-pill ${meta.cls}">
-                <span>
-                  ${tr.sameStage ? `留在 ${escapeHtml(fromStage.name)}` : `🚶 ${escapeHtml(fromStage.name)} → ${escapeHtml(toStage.name)}｜約 ${tr.walkMinutes} 分（${tr.meters}m）`}
-                </span>
+                <span>${routeText}${bridgeChip}</span>
                 <span class="transfer-status-badge">${meta.badge} · ${meta.desc}</span>
               </div>
             </div>
@@ -689,30 +718,37 @@ function renderPier2Map(schedule) {
   if (!svg) return;
   if (label) label.textContent = FESTIVAL_META.dayLabels[schedule.day]?.short || `Day ${schedule.day}`;
 
-  // Coastline, harbor water & 3 zones
+  // Coastline, harbor water, Third Basin waterway & 3 zones
   const baseMap = `
     <defs>
       <marker id="route-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
         <path d="M 0 1 L 10 5 L 0 9 z" fill="#FF4D00"></path>
       </marker>
     </defs>
-    <!-- Harbor water at bottom -->
-    <path d="M 0 212 Q 200 198 410 214 T 820 208 L 820 260 L 0 260 Z" fill="#BBD7F8" />
+    <!-- Harbor water at bottom + Third Basin vertical channel -->
+    <path d="M 0 212 Q 160 202 298 208 L 298 42 L 336 42 L 336 210 Q 580 202 820 208 L 820 260 L 0 260 Z" fill="#BBD7F8" />
     <path d="M 0 226 Q 210 216 420 228 T 820 222" stroke="#0057D9" stroke-width="1.8" fill="none" stroke-dasharray="6 6" opacity="0.65" />
+    <text x="317" y="34" text-anchor="middle" font-size="10" font-weight="800" fill="#0044A8">第三船渠</text>
     <text x="410" y="247" text-anchor="middle" font-size="12" font-weight="800" fill="#0044A8" letter-spacing="4">高雄港灣 KAOHSIUNG HARBOR</text>
 
     <!-- Zone blocks -->
-    <rect x="35" y="42" width="265" height="162" rx="12" fill="#E5E5DF" stroke="#111418" stroke-width="1.2" stroke-dasharray="5 4" />
-    <text x="167" y="62" text-anchor="middle" font-size="12" font-weight="800" fill="#111418">蓬萊倉庫區（輕軌 C13）</text>
+    <rect x="28" y="42" width="268" height="162" rx="12" fill="#E5E5DF" stroke="#111418" stroke-width="1.2" stroke-dasharray="5 4" />
+    <text x="162" y="62" text-anchor="middle" font-size="12" font-weight="800" fill="#111418">蓬萊倉庫區（輕軌 C13）</text>
 
-    <rect x="335" y="42" width="260" height="162" rx="12" fill="#E5E5DF" stroke="#111418" stroke-width="1.2" stroke-dasharray="5 4" />
-    <text x="465" y="62" text-anchor="middle" font-size="12" font-weight="800" fill="#111418">大勇／大義區（輕軌 C12）</text>
+    <rect x="338" y="42" width="258" height="162" rx="12" fill="#E5E5DF" stroke="#111418" stroke-width="1.2" stroke-dasharray="5 4" />
+    <text x="467" y="62" text-anchor="middle" font-size="12" font-weight="800" fill="#111418">大勇／大義區（輕軌 C12）</text>
 
-    <rect x="625" y="42" width="165" height="162" rx="12" fill="#DFE6EE" stroke="#111418" stroke-width="1.2" stroke-dasharray="5 4" />
-    <text x="707" y="62" text-anchor="middle" font-size="12" font-weight="800" fill="#111418">高流灣區（C11）</text>
+    <rect x="620" y="42" width="172" height="162" rx="12" fill="#DFE6EE" stroke="#111418" stroke-width="1.2" stroke-dasharray="5 4" />
+    <text x="706" y="62" text-anchor="middle" font-size="12" font-weight="800" fill="#111418">高流灣區（C11）</text>
 
     <!-- Walking promenade spine -->
-    <line x1="90" y1="145" x2="760" y2="145" stroke="#CFCFC6" stroke-width="8" stroke-linecap="round" />
+    <line x1="80" y1="145" x2="760" y2="145" stroke="#CFCFC6" stroke-width="8" stroke-linecap="round" />
+
+    <!-- Great Harbor Bridge / Qiaowang pontoon bridge deck -->
+    <rect x="292" y="135" width="50" height="20" rx="4" fill="#FFD200" stroke="#111418" stroke-width="2" />
+    <line x1="292" y1="145" x2="342" y2="145" stroke="#FF4D00" stroke-width="2.5" stroke-dasharray="5 4" />
+    <text x="317" y="128" text-anchor="middle" font-size="10" font-weight="900" fill="#111418">大港橋</text>
+    <text x="317" y="170" text-anchor="middle" font-size="10" font-weight="900" fill="#D93E00">橋王浮橋</text>
   `;
 
   // Route lines connecting consecutive active sets
@@ -781,6 +817,7 @@ function updatePosterPreview() {
     showWalk: state.exportShowWalk,
     showMust: state.exportShowMust,
     pace: state.pace,
+    bridgeMode: state.bridgeMode,
     daysData
   });
 
@@ -1221,6 +1258,15 @@ function initControls() {
     });
   });
 
+  document.querySelectorAll('[data-bridge-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.bridgeMode = btn.dataset.bridgeMode;
+      saveState();
+      renderScheduleView();
+      if (state.activeView === 'export') updatePosterPreview();
+    });
+  });
+
   document.getElementById('toggle-crowd-buffer')?.addEventListener('change', (e) => {
     state.crowdBuffer = e.target.checked;
     saveState();
@@ -1322,7 +1368,8 @@ function initControls() {
     const text = generateTextSchedule({
       customTitle: state.exportTitle,
       daysData: getExportDaysData(),
-      pace: state.pace
+      pace: state.pace,
+      bridgeMode: state.bridgeMode
     });
     try {
       await navigator.clipboard.writeText(text);
