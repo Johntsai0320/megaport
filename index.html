@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2027 大港開唱 排團序與跑場攻略 | Megaport Planner</title>
+  <meta name="description" content="整理 2027 大港開唱已釋出 46 組演出陣容，提供排團序、駁二舞台跑場時間估計、歌手介紹與 Spotify 試聽連結、智慧排程抽籤與高清團序海報產生功能。" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23FF4D00'/%3E%3Cpath d='M12 40c5-5 10-5 15 0s10 5 15 0 10-5 10 0' fill='none' stroke='%23FFFFFF' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M32 14v18M22 22l10-8 10 8' fill='none' stroke='%23FFD200' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;600;700;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+            <path d="M2 19c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+            <path d="M12 4v7" />
+            <path d="M8 7l4-3 4 3" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-eyebrow">MEGAPORT 2027 · KAOHSIUNG</div>
+          <h1 class="brand-title">大港開唱排團序</h1>
+        </div>
+      </div>
+
+      <nav class="desktop-nav" aria-label="主要導覽">
+        <button class="nav-tab is-active" type="button" data-view="lineup" id="nav-lineup">
+          陣容總覽
+        </button>
+        <button class="nav-tab" type="button" data-view="timetable" id="nav-timetable">
+          總時間表
+        </button>
+        <button class="nav-tab" type="button" data-view="schedule" id="nav-schedule">
+          我的團序 <span class="nav-count" id="nav-selected-count">0</span>
+        </button>
+        <button class="nav-tab" type="button" data-view="export" id="nav-export">
+          產出團序圖
+        </button>
+      </nav>
+
+      <div class="header-meta">
+        <div class="pill-stat">已收錄 <strong>46</strong> 組陣容</div>
+        <div class="pill-stat">3/20–21 高雄駁二</div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="notice-bar" aria-label="資料狀態說明">
+      <div class="notice-copy">
+        <span class="notice-tag">預排模式</span>
+        <div>
+          <strong>已收錄官方第 1–7 波釋出共 46 組演出（基準日 2026/12/30）</strong>。
+          因官方 2027 正式時間表尚未公布，本頁先載入<strong>模擬駁二舞台時段</strong>以提供即時排團序、跑場時間估計與海報匯出；
+          點擊任一藝人即可進入介紹、前往 Spotify，或自由調整舞台與時段，官方公告後亦可一鍵匯入 JSON 更新。
+        </div>
+      </div>
+      <div class="notice-actions">
+        <button type="button" class="btn btn-sm btn-accent" id="btn-load-sample-top">載入範例團序</button>
+        <button type="button" class="btn btn-sm" id="btn-clear-all-top">清空已選</button>
+      </div>
+    </section>
+
+    <!-- View 1: Lineup Explorer -->
+    <section class="view-panel is-active" id="view-lineup" aria-labelledby="heading-lineup">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="heading-lineup">2027 已釋出表演者</h2>
+          <p class="section-subtitle">點選卡片查看歌手介紹與 Spotify 試聽，點擊右下角按鈕切換「想看 / 必看」。</p>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="toolbar-top">
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <label for="search-input" class="sr-only">搜尋表演者、曲風或代表作</label>
+            <input id="search-input" class="input" type="search" placeholder="搜尋團名、曲風、代表作或國家（例如：SiM、台語、金曲）…" autocomplete="off" />
+          </div>
+
+          <label for="stage-filter" class="sr-only">依舞台篩選</label>
+          <select id="stage-filter" class="select select-compact">
+            <option value="all">所有舞台</option>
+          </select>
+
+          <label for="wave-filter" class="sr-only">依公布波次篩選</label>
+          <select id="wave-filter" class="select select-compact">
+            <option value="all">所有波次</option>
+            <option value="1">第 1 波</option>
+            <option value="2">第 2 波</option>
+            <option value="4">第 4 波</option>
+            <option value="5">第 5 波</option>
+            <option value="6">第 6 波</option>
+            <option value="7">第 7 波（最新）</option>
+          </select>
+        </div>
+
+        <div class="filter-pills" id="category-pills" role="group" aria-label="分類篩選">
+          <button type="button" class="filter-pill is-active" data-filter="all">全部 46</button>
+          <button type="button" class="filter-pill" data-filter="day1">Day 1（3/20）</button>
+          <button type="button" class="filter-pill" data-filter="day2">Day 2（3/21）</button>
+          <button type="button" class="filter-pill" data-filter="overseas">海外強團</button>
+          <button type="button" class="filter-pill" data-filter="collab">跨界限定</button>
+          <button type="button" class="filter-pill" data-filter="taiwan">台灣陣容</button>
+          <button type="button" class="filter-pill" data-filter="selected">已選取 (<span id="pill-selected-count">0</span>)</button>
+        </div>
+      </div>
+
+      <div class="filter-summary">
+        <div id="lineup-result-count">顯示 46 組演出</div>
+        <div class="legend-inline">
+          <span>＋ 未選</span>
+          <span style="color: var(--teal); font-weight: 700;">✓ 想看</span>
+          <span style="color: var(--accent); font-weight: 700;">🔥 必看</span>
+        </div>
+      </div>
+
+      <div class="artist-grid" id="artist-grid"></div>
+    </section>
+
+    <!-- View 2: Multi-stage Timetable -->
+    <section class="view-panel" id="view-timetable" aria-labelledby="heading-timetable">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="heading-timetable">多舞台總時間表（模擬預排）</h2>
+          <p class="section-subtitle">8 大駁二舞台橫向對照（12:30–22:00），虛線紅框代表已選場次時段重疊。</p>
+        </div>
+        <div class="day-switcher" role="group" aria-label="切換時間表日期">
+          <button type="button" class="day-btn is-active" data-tt-day="1">Day 1 · 3/20（六）</button>
+          <button type="button" class="day-btn" data-tt-day="2">Day 2 · 3/21（日）</button>
+        </div>
+      </div>
+
+      <div class="timetable-controls">
+        <div class="timetable-hint">💡 點擊方塊開啟歌手介紹與 Spotify／自訂時段；點擊右上角圓鈕快速加入「想看 / 必看」。</div>
+        <button type="button" class="btn btn-sm btn-primary" data-jump-view="schedule">檢視跑場時間估計 →</button>
+      </div>
+
+      <div class="timetable-shell">
+        <div class="timetable-grid" id="timetable-grid"></div>
+      </div>
+    </section>
+
+    <!-- View 3: My Schedule & Transfer Estimation -->
+    <section class="view-panel" id="view-schedule" aria-labelledby="heading-schedule">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="heading-schedule">我的團序與跑場估計</h2>
+          <p class="section-subtitle">依據駁二藝術特區（蓬萊區 → 大勇／大義區 → 高流灣區）距離，自動計算跨舞台步行時間與衝堂提醒。</p>
+        </div>
+        <div class="day-switcher" role="group" aria-label="切換團序日期">
+          <button type="button" class="day-btn is-active" data-sch-day="1">Day 1 · 3/20（六）</button>
+          <button type="button" class="day-btn" data-sch-day="2">Day 2 · 3/21（日）</button>
+        </div>
+      </div>
+
+      <div class="schedule-controls-bar">
+        <div class="pace-group">
+          <span class="pace-label">步行速度</span>
+          <div class="day-switcher" role="group" aria-label="步行速度設定">
+            <button type="button" class="day-btn" data-pace="chill">悠閒</button>
+            <button type="button" class="day-btn is-active" data-pace="normal">正常</button>
+            <button type="button" class="day-btn" data-pace="rush">急行軍</button>
+          </div>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="toggle-crowd-buffer" checked />
+            <span>散場人潮緩衝 +3 分鐘</span>
+          </label>
+        </div>
+
+        <div class="schedule-actions">
+          <button type="button" class="btn btn-sm" id="btn-smart-schedule">✨ 一鍵智慧排程</button>
+          <button type="button" class="btn btn-sm" id="btn-restore-skipped" hidden>↩ 復原已略過</button>
+          <button type="button" class="btn btn-sm" id="btn-lottery">🎲 撞團抽籤</button>
+          <button type="button" class="btn btn-sm btn-accent" data-jump-view="export">產出團序圖 →</button>
+        </div>
+      </div>
+
+      <div class="stats-strip" id="schedule-stats"></div>
+
+      <div class="schedule-layout">
+        <div id="timeline-container"></div>
+
+        <aside class="map-card" aria-label="駁二舞台跑場路線示意圖">
+          <div class="map-head">
+            <h3 class="map-title">駁二舞台跑場路線圖</h3>
+            <span class="map-sub" id="map-day-label">Day 1 · 3/20</span>
+          </div>
+          <svg class="pier2-svg" id="pier2-map" viewBox="0 0 820 260" role="img" aria-label="高雄駁二 8 大舞台位置與當日跑場路線"></svg>
+          <div class="map-route-list" id="map-route-list"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- View 4: Export Poster -->
+    <section class="view-panel" id="view-export" aria-labelledby="heading-export">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="heading-export">產出團序圖與分享</h2>
+          <p class="section-subtitle">純瀏覽器端 Canvas 繪製高清 PNG，支援 IG 限時動態 9:16 與貼文 4:5，免上傳、無浮水印。</p>
+        </div>
+      </div>
+
+      <div class="export-layout">
+        <div class="export-panel">
+          <div class="control-group">
+            <span class="control-label">圖片比例</span>
+            <div class="seg-grid">
+              <button type="button" class="seg-btn is-active" data-export-format="story">IG 限動 9:16</button>
+              <button type="button" class="seg-btn" data-export-format="poster">貼文海報 4:5</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <span class="control-label">涵蓋日期</span>
+            <div class="seg-grid cols-3">
+              <button type="button" class="seg-btn is-active" data-export-day="1">Day 1</button>
+              <button type="button" class="seg-btn" data-export-day="2">Day 2</button>
+              <button type="button" class="seg-btn" data-export-day="both">雙日合併</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <span class="control-label">海報視覺主題</span>
+            <div class="theme-swatches">
+              <button type="button" class="theme-btn is-active" data-export-theme="megaport">
+                <div class="swatch-dots">
+                  <span style="background:#ECECE7;"></span>
+                  <span style="background:#111418;"></span>
+                  <span style="background:#FF4D00;"></span>
+                </div>
+                <span>大港烈橘</span>
+              </button>
+              <button type="button" class="theme-btn" data-export-theme="ocean">
+                <div class="swatch-dots">
+                  <span style="background:#0047B3;"></span>
+                  <span style="background:#FFFFFF;"></span>
+                  <span style="background:#FFD200;"></span>
+                </div>
+                <span>大港海藍</span>
+              </button>
+              <button type="button" class="theme-btn" data-export-theme="night">
+                <div class="swatch-dots">
+                  <span style="background:#111418;"></span>
+                  <span style="background:#FF5500;"></span>
+                  <span style="background:#FFD200;"></span>
+                </div>
+                <span>港夜橘黑</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label for="export-title-input" class="control-label">自訂海報標題</label>
+            <input id="export-title-input" class="input" type="text" maxlength="28" value="我的大港必衝團序" placeholder="輸入海報標題，例如：小明的雙日跑場攻略" />
+          </div>
+
+          <div class="control-group">
+            <span class="control-label">顯示選項</span>
+            <div class="check-stack">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="export-show-walk" checked />
+                <span>顯示跨舞台步行時間估計</span>
+              </label>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="export-show-must" checked />
+                <span>標示 🔥 必看場次</span>
+              </label>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="export-hide-skipped" checked />
+                <span>自動排除已略過的衝堂場次</span>
+              </label>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-accent btn-block" id="btn-download-png">下載高清團序圖 (PNG)</button>
+          <button type="button" class="btn btn-block" id="btn-copy-text">複製純文字團序（貼 LINE / Threads）</button>
+
+          <hr class="export-divider" />
+
+          <div class="control-group">
+            <span class="control-label">時間表資料備份／官方更新匯入</span>
+            <div class="json-tools">
+              <button type="button" class="btn btn-sm" id="btn-export-json">匯出 JSON</button>
+              <label class="btn btn-sm" for="input-import-json" style="cursor:pointer;">匯入 JSON</label>
+              <input type="file" id="input-import-json" accept="application/json" hidden />
+            </div>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-reset-slots">還原所有預設模擬時段</button>
+          </div>
+        </div>
+
+        <div class="canvas-stage">
+          <canvas id="poster-canvas" width="1080" height="1920" aria-label="團序海報即時預覽"></canvas>
+          <div class="canvas-note" id="canvas-size-note">解析度 1080 × 1920 px（IG 限動比例 9:16）</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div>本網頁為樂迷整理之非官方排團工具；所有演出異動、正式分日舞台與時間表請以 <a href="https://megaportfest.com/" target="_blank" rel="noopener noreferrer">大港開唱官方網站</a> 公告為準。</div>
+    <div>名單基準：2026/12/30（已公布 46 組）｜進度自動儲存在瀏覽器本機</div>
+  </footer>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" aria-label="手機導覽">
+    <button type="button" class="mobile-tab is-active" data-view="lineup">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="7" height="7" rx="1"></rect><rect x="14" y="4" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg>
+      <span>陣容</span>
+    </button>
+    <button type="button" class="mobile-tab" data-view="timetable">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="9" x2="9" y2="21"></line><line x1="15" y1="9" x2="15" y2="21"></line></svg>
+      <span>時間表</span>
+    </button>
+    <button type="button" class="mobile-tab" data-view="schedule">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2.5"></circle><circle cx="18" cy="18" r="2.5"></circle><path d="M8.5 6H14a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2H10a2 2 0 0 0-2 2v1a2 2 0 0 0 2 2h5.5"></path></svg>
+      <span>團序</span>
+      <span class="mobile-badge" id="mobile-selected-count" hidden>0</span>
+    </button>
+    <button type="button" class="mobile-tab" data-view="export">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+      <span>產圖</span>
+    </button>
+  </nav>
+
+  <!-- Artist Detail Modal -->
+  <div class="modal-overlay" id="artist-modal" role="dialog" aria-modal="true" aria-labelledby="modal-artist-name">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <div class="card-badges" id="modal-badges"></div>
+          <h3 class="modal-title" id="modal-artist-name"></h3>
+          <div class="modal-en" id="modal-artist-en"></div>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-artist-modal" aria-label="關閉視窗">×</button>
+      </div>
+      <div class="modal-body" id="modal-artist-body"></div>
+    </div>
+  </div>
+
+  <!-- Clash Lottery Modal -->
+  <div class="modal-overlay" id="lottery-modal" role="dialog" aria-modal="true" aria-labelledby="lottery-title">
+    <div class="modal-dialog is-compact">
+      <div class="modal-head">
+        <div>
+          <h3 class="modal-title" id="lottery-title">🎲 撞團命運抽籤</h3>
+          <div class="modal-en">選擇障礙救星，幫你在衝堂的兩團間做決定</div>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-lottery-modal" aria-label="關閉視窗">×</button>
+      </div>
+      <div class="modal-body" id="lottery-body"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
