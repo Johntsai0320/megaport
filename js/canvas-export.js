@@ -123,10 +123,14 @@ function drawWaveDivider(ctx, x, y, width, color) {
   ctx.lineWidth = 4;
   ctx.beginPath();
   const seg = 28;
-  for (let px = 0; px <= width; px += 4) {
-    const py = y + Math.sin((px / seg) * Math.PI) * 5;
-    if (px === 0) ctx.moveTo(x + px, py);
-    else ctx.lineTo(x + px, py);
+  ctx.moveTo(x, y);
+  for (let px = 0; px < width; px += seg) {
+    const idx = Math.round(px / seg);
+    const dir = idx % 2 === 0 ? 1 : -1;
+    const endX = Math.min(width, px + seg);
+    const cpX = x + (px + endX) * 0.5;
+    const cpY = y + dir * 7.85;
+    ctx.quadraticCurveTo(cpX, cpY, x + endX, y);
   }
   ctx.stroke();
   ctx.restore();
@@ -134,11 +138,19 @@ function drawWaveDivider(ctx, x, y, width, color) {
 
 function truncateText(ctx, text, maxWidth) {
   if (ctx.measureText(text).width <= maxWidth) return text;
-  let trimmed = text;
-  while (trimmed.length > 1 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
-    trimmed = trimmed.slice(0, -1);
+  let lo = 1;
+  let hi = text.length - 1;
+  let best = 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (ctx.measureText(`${text.slice(0, mid)}…`).width <= maxWidth) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
-  return `${trimmed}…`;
+  return `${text.slice(0, best)}…`;
 }
 
 /**
@@ -159,10 +171,13 @@ export function renderSchedulePoster(canvas, config) {
 
   const width = 1080;
   const height = format === 'story' ? 1920 : 1350;
-  canvas.width = width;
-  canvas.height = height;
-
   const ctx = canvas.getContext('2d');
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  } else {
+    ctx.clearRect(0, 0, width, height);
+  }
   const theme = THEMES[themeKey] || THEMES.megaport;
   const fontFamily = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
   const monoFamily = '"JetBrains Mono", ui-monospace, monospace';
@@ -489,12 +504,26 @@ export function renderSchedulePoster(canvas, config) {
  * 將 canvas 下載為 PNG 檔案
  */
 export function downloadCanvasPng(canvas, filename) {
-  const link = document.createElement('a');
-  link.download = filename;
-  link.href = canvas.toDataURL('image/png');
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  const trigger = (href, revoke) => {
+    const link = document.createElement('a');
+    link.download = filename;
+    link.href = href;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    if (revoke) setTimeout(() => URL.revokeObjectURL(href), 1500);
+  };
+  if (typeof canvas.toBlob === 'function') {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        trigger(canvas.toDataURL('image/png'), false);
+        return;
+      }
+      trigger(URL.createObjectURL(blob), true);
+    }, 'image/png');
+  } else {
+    trigger(canvas.toDataURL('image/png'), false);
+  }
 }
 
 /**
