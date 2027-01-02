@@ -12,11 +12,25 @@ import {
   getYouTubeSearchUrl
 } from '../data/artists.js';
 import { STAGES, STAGE_MAP, estimateTransfer } from '../data/stages.js';
-import {
-  renderSchedulePoster,
-  downloadCanvasPng,
-  generateTextSchedule
-} from './canvas-export.js';
+let _canvasExportPromise = null;
+function loadCanvasExport() {
+  if (!_canvasExportPromise) _canvasExportPromise = import('./canvas-export.js');
+  return _canvasExportPromise;
+}
+
+const ARTIST_MAP = new Map(ARTISTS.map((a) => [a.id, a]));
+const ARTIST_HAYSTACK = new Map(
+  ARTISTS.map((a) => [
+    a.id,
+    [a.name, a.enName || '', a.origin || '', a.genre || '', ...(a.tags || []), a.summary || '', a.highlight || '', a.bio || '']
+      .join(' ')
+      .toLowerCase()
+  ])
+);
+const dirtyViews = new Set(['lineup', 'timetable', 'schedule', 'export']);
+let saveStateTimer = null;
+let posterRafId = 0;
+let isSearchingIME = false;
 
 const STORAGE_KEY = 'megaport2027_planner_v1';
 
@@ -70,7 +84,11 @@ function loadState() {
   }
 }
 
-function saveState() {
+function flushSaveState() {
+  if (saveStateTimer) {
+    clearTimeout(saveStateTimer);
+    saveStateTimer = null;
+  }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       selections: state.selections,
@@ -91,6 +109,12 @@ function saveState() {
     // Ignore storage quota errors
   }
 }
+
+function saveState() {
+  if (saveStateTimer) clearTimeout(saveStateTimer);
+  saveStateTimer = setTimeout(flushSaveState, 200);
+}
+window.addEventListener('pagehide', flushSaveState);
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -171,13 +195,15 @@ function computeDaySchedule(day, { includeSkipped = true } = {}) {
   let clashCount = 0;
   const clashPairs = [];
 
-  // Detect all active clash pairs
+  // Detect all active clash pairs (sweep-line since activeItems is sorted by start)
+  const activeEnds = activeItems.map((it) => timeToMinutes(it.slot.end));
+  const activeStarts = activeItems.map((it) => timeToMinutes(it.slot.start));
   for (let i = 0; i < activeItems.length; i += 1) {
+    const endI = activeEnds[i];
     for (let j = i + 1; j < activeItems.length; j += 1) {
-      if (isOverlapping(activeItems[i].slot, activeItems[j].slot)) {
-        clashCount += 1;
-        clashPairs.push([activeItems[i], activeItems[j]]);
-      }
+      if (activeStarts[j] >= endI) break;
+      clashCount += 1;
+      clashPairs.push([activeItems[i], activeItems[j]]);
     }
   }
 
@@ -300,12 +326,12 @@ function switchView(viewName) {
     btn.classList.toggle('is-active', btn.dataset.view === viewName);
   });
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  if (viewName === 'export') {
-    updatePosterPreview();
-  } else if (viewName === 'schedule') {
-    renderScheduleView();
-  } else if (viewName === 'timetable') {
-    renderTimetableView();
+  if (dirtyViews.has(viewName)) {
+    dirtyViews.delete(viewName);
+    if (viewName === 'lineup') renderLineupView();
+    else if (viewName === 'export') updatePosterPreview();
+    else if (viewName === 'schedule') renderScheduleView();
+    else if (viewName === 'timetable') renderTimetableView();
   }
 }
 
@@ -431,25 +457,27 @@ function renderLineupView() {
     `;
   }).join('');
 
-  grid.querySelectorAll('.artist-card').forEach((card) => {
-    card.addEventListener('click', (e) => {
+  if (!grid.dataset.delegated) {
+    grid.dataset.delegated = '1';
+    grid.addEventListener('click', (e) => {
+      const pick = e.target.closest('[data-pick-id]');
+      if (pick) {
+        e.stopPropagation();
+        cyclePriority(pick.dataset.pickId);
+        return;
+      }
       if (e.target.closest('[data-stop-card="true"]')) return;
+      const card = e.target.closest('.artist-card');
+      if (card) openArtistModal(card.dataset.artistId);
+    });
+    grid.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('.artist-card');
+      if (!card) return;
+      e.preventDefault();
       openArtistModal(card.dataset.artistId);
     });
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        openArtistModal(card.dataset.artistId);
-      }
-    });
-  });
-
-  grid.querySelectorAll('[data-pick-id]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      cyclePriority(btn.dataset.pickId);
-    });
-  });
+  }
 }
 
 function renderTimetableView() {
@@ -523,19 +551,19 @@ function renderTimetableView() {
 
   container.innerHTML = headerHtml + timeAxisHtml + columnsHtml;
 
-  container.querySelectorAll('.tt-event').forEach((el) => {
-    el.addEventListener('click', (e) => {
-      if (e.target.closest('[data-tt-pick]')) return;
-      openArtistModal(el.dataset.artistId);
+  if (!container.dataset.delegated) {
+    container.dataset.delegated = '1';
+    container.addEventListener('click', (e) => {
+      const pick = e.target.closest('[data-tt-pick]');
+      if (pick) {
+        e.stopPropagation();
+        cyclePriority(pick.dataset.ttPick);
+        return;
+      }
+      const ev = e.target.closest('.tt-event');
+      if (ev) openArtistModal(ev.dataset.artistId);
     });
-  });
-
-  container.querySelectorAll('[data-tt-pick]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      cyclePriority(btn.dataset.ttPick);
-    });
-  });
+  }
 }
 
 function renderScheduleView() {
@@ -680,31 +708,32 @@ function renderScheduleView() {
 
       timelineContainer.innerHTML = `<div class="timeline-list">${rows}</div>`;
 
-      timelineContainer.querySelectorAll('.tl-card').forEach((card) => {
-        card.addEventListener('click', (e) => {
+      if (!timelineContainer.dataset.delegated) {
+        timelineContainer.dataset.delegated = '1';
+        timelineContainer.addEventListener('click', (e) => {
+          const skipBtn = e.target.closest('[data-toggle-skip]');
+          if (skipBtn) {
+            e.stopPropagation();
+            const id = skipBtn.dataset.toggleSkip;
+            if (state.skipped[id]) delete state.skipped[id];
+            else state.skipped[id] = true;
+            saveState();
+            dirtyViews.add('export');
+            renderScheduleView();
+            return;
+          }
+          const rmBtn = e.target.closest('[data-remove-id]');
+          if (rmBtn) {
+            e.stopPropagation();
+            setPriority(rmBtn.dataset.removeId, 0);
+            showToast('已從團序移除');
+            return;
+          }
           if (e.target.closest('[data-stop-card="true"]')) return;
-          openArtistModal(card.dataset.artistId);
+          const card = e.target.closest('.tl-card');
+          if (card) openArtistModal(card.dataset.artistId);
         });
-      });
-
-      timelineContainer.querySelectorAll('[data-toggle-skip]').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const id = btn.dataset.toggleSkip;
-          if (state.skipped[id]) delete state.skipped[id];
-          else state.skipped[id] = true;
-          saveState();
-          renderScheduleView();
-        });
-      });
-
-      timelineContainer.querySelectorAll('[data-remove-id]').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          setPriority(btn.dataset.removeId, 0);
-          showToast('已從團序移除');
-        });
-      });
+      }
     }
   }
 
@@ -806,35 +835,46 @@ function getExportDaysData() {
 }
 
 function updatePosterPreview() {
-  const canvas = document.getElementById('poster-canvas');
-  if (!canvas) return;
-  const daysData = getExportDaysData();
-  renderSchedulePoster(canvas, {
-    format: state.exportFormat,
-    dayMode: state.exportDay,
-    theme: state.exportTheme,
-    customTitle: state.exportTitle,
-    showWalk: state.exportShowWalk,
-    showMust: state.exportShowMust,
-    pace: state.pace,
-    bridgeMode: state.bridgeMode,
-    daysData
-  });
+  if (posterRafId) return;
+  posterRafId = requestAnimationFrame(async () => {
+    posterRafId = 0;
+    const canvas = document.getElementById('poster-canvas');
+    if (!canvas) return;
+    const { renderSchedulePoster } = await loadCanvasExport();
+    const daysData = getExportDaysData();
+    renderSchedulePoster(canvas, {
+      format: state.exportFormat,
+      dayMode: state.exportDay,
+      theme: state.exportTheme,
+      customTitle: state.exportTitle,
+      showWalk: state.exportShowWalk,
+      showMust: state.exportShowMust,
+      pace: state.pace,
+      bridgeMode: state.bridgeMode,
+      daysData
+    });
 
-  const sizeNote = document.getElementById('canvas-size-note');
-  if (sizeNote) {
-    sizeNote.textContent = state.exportFormat === 'story'
-      ? '解析度 1080 × 1920 px（IG 限動比例 9:16）'
-      : '解析度 1080 × 1350 px（貼文海報比例 4:5）';
-  }
+    const sizeNote = document.getElementById('canvas-size-note');
+    if (sizeNote) {
+      sizeNote.textContent = state.exportFormat === 'story'
+        ? '解析度 1080 × 1920 px（IG 限動比例 9:16）'
+        : '解析度 1080 × 1350 px（貼文海報比例 4:5）';
+    }
+  });
 }
 
 function renderAll() {
+  dirtyViews.add('lineup');
+  dirtyViews.add('timetable');
+  dirtyViews.add('schedule');
+  dirtyViews.add('export');
   updateCounts();
-  renderLineupView();
-  if (state.activeView === 'timetable') renderTimetableView();
-  if (state.activeView === 'schedule') renderScheduleView();
-  if (state.activeView === 'export') updatePosterPreview();
+  const v = state.activeView;
+  dirtyViews.delete(v);
+  if (v === 'lineup') renderLineupView();
+  else if (v === 'timetable') renderTimetableView();
+  else if (v === 'schedule') renderScheduleView();
+  else if (v === 'export') updatePosterPreview();
 }
 
 /* =========================================================
@@ -842,7 +882,7 @@ function renderAll() {
    ========================================================= */
 
 function openArtistModal(artistId) {
-  const artist = ARTISTS.find((a) => a.id === artistId);
+  const artist = ARTIST_MAP.get(artistId);
   if (!artist) return;
   currentModalArtistId = artistId;
 
@@ -1196,10 +1236,20 @@ function initControls() {
     renderLineupView();
   });
 
-  document.getElementById('search-input')?.addEventListener('input', (e) => {
-    state.search = e.target.value;
-    renderLineupView();
-  });
+  const searchInput = document.getElementById('search-input');
+  if (searchInput) {
+    searchInput.addEventListener('compositionstart', () => { isSearchingIME = true; });
+    searchInput.addEventListener('compositionend', (e) => {
+      isSearchingIME = false;
+      state.search = e.target.value;
+      renderLineupView();
+    });
+    searchInput.addEventListener('input', (e) => {
+      if (isSearchingIME) return;
+      state.search = e.target.value;
+      renderLineupView();
+    });
+  }
 
   document.querySelectorAll('#category-pills .filter-pill').forEach((pill) => {
     pill.addEventListener('click', () => {
@@ -1356,15 +1406,28 @@ function initControls() {
     });
   }
 
-  document.getElementById('btn-download-png')?.addEventListener('click', () => {
-    updatePosterPreview();
+  document.getElementById('btn-download-png')?.addEventListener('click', async () => {
     const canvas = document.getElementById('poster-canvas');
+    if (!canvas) return;
+    const { renderSchedulePoster, downloadCanvasPng } = await loadCanvasExport();
+    renderSchedulePoster(canvas, {
+      format: state.exportFormat,
+      dayMode: state.exportDay,
+      theme: state.exportTheme,
+      customTitle: state.exportTitle,
+      showWalk: state.exportShowWalk,
+      showMust: state.exportShowMust,
+      pace: state.pace,
+      bridgeMode: state.bridgeMode,
+      daysData: getExportDaysData()
+    });
     const suffix = state.exportDay === 'both' ? 'both' : `day${state.exportDay}`;
     downloadCanvasPng(canvas, `megaport-2027-${suffix}-${state.exportFormat}.png`);
     showToast('已下載高清團序圖 PNG！');
   });
 
   document.getElementById('btn-copy-text')?.addEventListener('click', async () => {
+    const { generateTextSchedule } = await loadCanvasExport();
     const text = generateTextSchedule({
       customTitle: state.exportTitle,
       daysData: getExportDaysData(),
